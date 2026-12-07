@@ -203,7 +203,7 @@
     // here. Rollback to llama: ./serve stop mlx-flash && ./serve start flash-next-mtp.
     "mlx-flash": {
       "backend": "mlxserve",
-      "model": "~/.localllm/models/Qwen3.8-Flash-Next-MLX-Serve-mixed-4-8bit",
+      "model": "~/.localllm/models/Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw",
       "port": 30085,
       "args": [
         // Admission refused prefill with the DEFAULT --os-reserve-gib (8, the
@@ -305,7 +305,7 @@
     // Never run both.
     "mlx-flash-big": {
       "backend": "mlxserve",
-      "model": "~/.localllm/models/Qwen3.8-Flash-Next-MLX-Serve-mixed-4-8bit",
+      "model": "~/.localllm/models/Qwen3.8-Flash-Next-MLX-Serve-iQ-MLX-4.7bpw",
       "port": 30085,
       "args": [
         "--os-reserve-gib", "0",
@@ -375,6 +375,22 @@
         "--top-k", "20",
         "--prefix-cache-disk", "200GB"
       ]
+    },
+    "qwen4-kvprobe": {
+      "backend": "mlxserve",
+      "model": "~/.localllm/models/Qwen4-35B-A3B-oQ4e-mtp",
+      "port": 30089,
+      "args": [
+        "--serve",
+        "--ctx-size", "262144",
+        "--kv-quant", "off",
+        "--mtp",
+        "--metrics",
+        "--temp", "1.0",
+        "--top-p", "0.95",
+        "--top-k", "20"
+      ],
+      "comment": "ephemeral: NVFP4-KV-claim proxy test (affine kv-quant 4 vs off, per-request override on one boot). Boot ONLY via MLXSERVE_BIN=~/.localllm/mlx-serve-26.12.2/mlx-serve-macos-arm64/mlx-serve ./serve start qwen4-kvprobe — box symlink stays pinned 26.10.2 for mlx-flash."
     },
     "qwen27b-bf16-mtp": {
       "backend": "mlxserve",
