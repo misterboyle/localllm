@@ -459,6 +459,16 @@
     // hf download is disk/network only. If Ergo/Ciru comes back (~119 GB),
     // Qwen4's worst-case ~81 GiB still fits 512 GB — but that is a memory
     // call, not a port one (port 30089 is free here).
+    // 4-WORKER SETUP (2026-12-08, Michael's call): --max-concurrent 4 turns
+    // the kv-4 capacity headroom into true parallelism — four ~1M sessions
+    // (opencode compacts ~891K, plan at ~800K): measured rho 16.2 KiB/token
+    // -> ~12.5 GiB slot KV per worker at 800K, ~16.3 at 1M, so 4 slots =
+    // ~50-65 GiB on top of the ~40 GiB floor + ~11 GiB hot-cache tier;
+    // worst case ~116 GiB of 512. --prefix-cache-disk 500GB (default OFF)
+    // is the companion: idle workers evict from the RAM tier (sized one
+    // session) and must restore from SSD, not re-prefill (~75 s at 800K
+    // cold). Batch-4 decode cost (4 sequences swept per step) is the open
+    // question — measure before quoting per-stream rates under load.
     "mlx-qwen4-big": {
       "backend": "mlxserve",
       "model": "~/.localllm/models/Qwen4-35B-A3B-oQ4e-mtp",
@@ -468,13 +478,15 @@
         "--ctx-size", "1048576",
         "--kv-quant", "4",
         "--os-reserve-gib", "0",
+        "--max-concurrent", "4",
+        "--prefix-cache-disk", "500GB",
         "--mtp",
         "--metrics",
         "--temp", "1.0",
         "--top-p", "0.95",
         "--top-k", "20"
       ],
-      "comment": "bigmac's Qwen4 arm — mirror of lilmac mlx-qwen4 (see its comment for the kv-4 dataset). Start: ssh bigmac 'cd ~/localllm && ./serve start mlx-qwen4-big'. Ready witness /v1/models. First request after boot is slow (kernel warm-up) — discard or repeat before quoting rates."
+      "comment": "bigmac's Qwen4 arm — mirror of lilmac mlx-qwen4 plus the 4-worker setup (see comment above). Start: ssh bigmac 'cd ~/localllm && ./serve start mlx-qwen4-big'. Ready witness /v1/models. First request after boot is slow (kernel warm-up) — discard or repeat before quoting rates."
     },
     "qwen27b-bf16-mtp": {
       "backend": "mlxserve",
