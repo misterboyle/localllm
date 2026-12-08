@@ -376,21 +376,22 @@
         "--prefix-cache-disk", "200GB"
       ]
     },
-    "qwen4-kvprobe": {
+    "mlx-qwen4": {
       "backend": "mlxserve",
       "model": "~/.localllm/models/Qwen4-35B-A3B-oQ4e-mtp",
       "port": 30089,
       "args": [
         "--serve",
-        "--ctx-size", "262144",
-        "--kv-quant", "off",
+        "--ctx-size", "1048576",
+        "--kv-quant", "4",
+        "--os-reserve-gib", "0",
         "--mtp",
         "--metrics",
         "--temp", "1.0",
         "--top-p", "0.95",
         "--top-k", "20"
       ],
-      "comment": "ephemeral: NVFP4-KV-claim proxy test (affine kv-quant 4 vs off, per-request override on one boot). Boot ONLY via MLXSERVE_BIN=~/.localllm/mlx-serve-26.12.2/mlx-serve-macos-arm64/mlx-serve ./serve start qwen4-kvprobe — box symlink stays pinned 26.10.2 for mlx-flash."
+      "comment": "RAM-EXCLUSIVE with mlx-flash (stop it first): 22.4 GiB resident weights (n-gram streams from SSD) + lazy KV ~15 GiB at full 1M (measured 13.8-15.1 KiB/token, affine-4) + hot-cache/pool ~= 62/128 GiB. Native 1M - no YaRN overrides. Needs box symlink >= 26.12.1 (26.10.x misparses qwen4 norms: 'MISSING WEIGHT' red herring). Ready witness is /v1/models, NOT /health (26.12.2 answers health pre-load). KV A/B: edit --kv-quant here and restart - the per-request kv_quant body field is decorative in 26.12.2. Decode: 133-148 t/s long-ctx, 170-190 short."
     },
     "qwen27b-bf16-mtp": {
       "backend": "mlxserve",
