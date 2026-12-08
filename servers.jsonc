@@ -442,6 +442,40 @@
       ],
       "comment": "RAM-EXCLUSIVE with mlx-flash (stop it first): 20.9 GiB resident weights (n-gram streams from SSD) + lazy KV ~16 GiB at full 1M (4-bit, measured 16.2 KiB/token) + fixed floor ~40 GiB (weights+n-gram+pool). Native 1M - no YaRN overrides. Needs box symlink >= 26.12.1 (26.10.x misparses qwen4 norms: 'MISSING WEIGHT' red herring). Ready witness is /v1/models, NOT /health (26.12.2 answers health pre-load). KV A/B: edit --kv-quant here and restart - the per-request kv_quant body field is decorative in 26.12.2. Arm = 4 since 2026-12-08 (Michael's call; quality confirmed in real use): counter law rho = 30.6/21.2/16.2 KiB/token (off/8/4) = format + 10.6 immobile constant; kv-4 term 99 MiB/entry. Decode @131K (current harness, n=3): tie at gen-512 (off 129.8 vs kv-4 127.6-130.4), off +7% at gen-256 (133.0 vs 123.9, non-overlapping ranges) - short-window effect, no steady-state cost. Capacity: four near-trigger 1M sessions fit kv-4 (~95-105 GiB), not off (~144 GiB, serializes at max-concurrent 1 - the flag stays unset). Full dataset + mechanism notes: qwen4 wiki page."
     },
+    // Qwen4 on BIGMAC (added 2026-12-08) — the Ultra arm of the lilmac
+    // mlx-qwen4 entry above: SAME pack path, SAME args (1M native, kv-4,
+    // MTP, thinking-mode sampling), same port 30089 on that box. The two
+    // entries never run on one machine; this one lives on bigmac's clone
+    // (fetch from lilmac-tb). Pack = b2ba2a3 (new MTP head): shards 3/4/7
+    // sha256-identical to lilmac's daily pack at wiring time; tokenizer-
+    // compat files present in the pack dir. ENGINE: bigmac's
+    // ~/.localllm/bin/mlx-serve symlink (26.12.2 as of 2026-12-08; Qwen4
+    // needs >= 26.12.1 — the symlink is the pin, no env needed).
+    // Measured on this box (2026-12-08 cross-chip run, quiet): new-head
+    // kv-4 186.6 t/s gen-256 / 191.0 gen-512, cold prefill ~10.7K t/s.
+    // Reach from lilmac: tunnel 30189 -> here (launchd
+    // com.michael.bigmac-tunnel) + opencode provider bigmac-qwen4.
+    // Co-residency: nothing else runs by default on bigmac; the GLM-5.3-4bit
+    // hf download is disk/network only. If Ergo/Ciru comes back (~119 GB),
+    // Qwen4's worst-case ~81 GiB still fits 512 GB — but that is a memory
+    // call, not a port one (port 30089 is free here).
+    "mlx-qwen4-big": {
+      "backend": "mlxserve",
+      "model": "~/.localllm/models/Qwen4-35B-A3B-oQ4e-mtp",
+      "port": 30089,
+      "args": [
+        "--serve",
+        "--ctx-size", "1048576",
+        "--kv-quant", "4",
+        "--os-reserve-gib", "0",
+        "--mtp",
+        "--metrics",
+        "--temp", "1.0",
+        "--top-p", "0.95",
+        "--top-k", "20"
+      ],
+      "comment": "bigmac's Qwen4 arm — mirror of lilmac mlx-qwen4 (see its comment for the kv-4 dataset). Start: ssh bigmac 'cd ~/localllm && ./serve start mlx-qwen4-big'. Ready witness /v1/models. First request after boot is slow (kernel warm-up) — discard or repeat before quoting rates."
+    },
     "qwen27b-bf16-mtp": {
       "backend": "mlxserve",
       "model": "~/.localllm/models/Qwen3.8-27B-bf16-MTP-MLX",
