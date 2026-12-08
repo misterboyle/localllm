@@ -391,7 +391,7 @@
         "--top-p", "0.95",
         "--top-k", "20"
       ],
-      "comment": "RAM-EXCLUSIVE with mlx-flash (stop it first): 22.4 GiB resident weights (n-gram streams from SSD) + lazy KV ~15 GiB at full 1M (measured 13.8-15.1 KiB/token, affine-4) + hot-cache/pool ~= 62/128 GiB. Native 1M - no YaRN overrides. Needs box symlink >= 26.12.1 (26.10.x misparses qwen4 norms: 'MISSING WEIGHT' red herring). Ready witness is /v1/models, NOT /health (26.12.2 answers health pre-load). KV A/B: edit --kv-quant here and restart - the per-request kv_quant body field is decorative in 26.12.2. Decode (engine-attested ladder, server-metrics-bench 2026-12-07, MTP on): 150 t/s @256, 133 @2K, 118 @32K, 109 @131K; cold prefill 4.8-5.2K t/s."
+      "comment": "RAM-EXCLUSIVE with mlx-flash (stop it first): 22.4 GiB resident weights (n-gram streams from SSD) + lazy KV ~15 GiB at full 1M (measured 13.8-15.1 KiB/token, affine-4) + hot-cache/pool ~= 62/128 GiB. Native 1M - no YaRN overrides. Needs box symlink >= 26.12.1 (26.10.x misparses qwen4 norms: 'MISSING WEIGHT' red herring). Ready witness is /v1/models, NOT /health (26.12.2 answers health pre-load). KV A/B: edit --kv-quant here and restart - the per-request kv_quant body field is decorative in 26.12.2. Decode (engine-attested ladder, server-metrics-bench 2026-12-07, MTP on): 150 t/s @256, 133 @2K, 118 @32K, 109 @131K; cold prefill 4.8-5.2K t/s. Paired A/B same day: BF16 KV decodes +10-14% at 32K/131K, tie at shallow depth - see qwen4 wiki page before choosing the arm."
     },
     "qwen27b-bf16-mtp": {
       "backend": "mlxserve",

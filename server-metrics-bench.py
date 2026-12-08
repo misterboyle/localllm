@@ -8,12 +8,17 @@ Design law: the server already measures itself — its dashboard's decode t/s, p
 TTFT all come from these histograms — so we diff its histograms around a batch of requests and
 report what IT says, instead of re-deriving rates from client-side arrival times. Client
 arithmetic was the old design and Michael killed it ("we don't need to make this stuff up"):
-it could also silently absorb another session's work. This version cannot: the window is only
-trusted when `Δrequests_success == requests sent` and `Δprefill_time count == requests sent`,
-i.e. the server itself confirms exactly our requests completed inside it. A foreign request
-that completed mid-window makes the row POLLUTED instead of a false number (measured
-2026-10-12: the incumbent read 20.3 t/s through a harness that could not see the second
-session sharing the box; exclusive, the same model is 47-50).
+it could also silently absorb another session's work. This version catches foreign requests
+*to the same server*: the window is only trusted when `Δrequests_success == requests sent` and
+`Δprefill_time count == requests sent`, i.e. the server itself confirms exactly our requests
+completed inside it, and a foreign request that completed mid-window makes the row POLLUTED
+instead of a false number (measured 2026-10-12: the incumbent read 20.3 t/s through a harness
+that could not see the second session sharing the box; exclusive, the same model is 47-50).
+It cannot see GPU contention from a *sibling* server process: the qwen4 kv-off A/B
+(2026-12-07) ran backgrounded while the assistant session generated on another port, and
+every row still PASSed through a uniform ~35-40% decode collapse (131K: 73.7 vs 122.6 t/s on
+a clean pass). The gate certifies exclusivity of the bench server's request queue, not of the
+GPU — run benches while co-resident servers are idle, or check the sibling's gen counters.
 
 Per depth D: exact-count the prompt via /tokenize, fire N single-token requests (prefill
 work), then N generation requests, diffing metrics around each group.
