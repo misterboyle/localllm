@@ -16,7 +16,7 @@ import sys
 import time
 import urllib.request
 
-BASE = "http://localhost:30088"
+BASE = f"http://localhost:{sys.argv[1] if len(sys.argv) > 1 else '30088'}"
 MODEL = "Qwen4-35B-A3B-oQ4e-mtp"
 SIZES = [8192, 32768, 98304]
 
@@ -118,7 +118,7 @@ def main():
            "fit": {"rho_kib_per_token": round(rho / 1024, 3),
                    "intercept_gib": round(intercept / 2**30, 3),
                    "implied_B_tokens": round(B), "verdict": verdict}}
-    path = "/Users/michael/localllm/benchmarks/kv-counter-ladder-20261207.json"
+    path = f"/Users/michael/localllm/benchmarks/kv-counter-ladder-{sys.argv[2] if len(sys.argv) > 2 else 'probe'}-20261207.json"
     json.dump(out, open(path, "w"), indent=2)
     print(f"wrote {path}")
 
