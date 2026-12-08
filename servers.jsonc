@@ -435,9 +435,10 @@
     // not OOM'd. Batch cost measured on bigmac (same arch, 26.12.2):
     // per-stream ~2.8x slower under 4-way batch, aggregate decode ~1.4x —
     // MoE routes to the union of all streams' experts per step, and MTP
-    // speculation collapses to depth=1 batched. lilmac's own batch numbers
-    // unmeasured (solo here is ~150 t/s, so expect ~55/stream if it
-    // transfers).
+    // speculation collapses to depth=1 batched. Measured here 2026-12-08
+    // (gen-256, warm): solo 159.2 t/s; 4-way per-stream mean 57.7 (2.76x
+    // cost — bigmac's ratio was 2.81x), aggregate ~1.45x (bigmac 1.42x).
+    // The scaling is a property of the arch, not the chip.
     "mlx-qwen4": {
       "backend": "mlxserve",
       "model": "~/.localllm/models/Qwen4-35B-A3B-oQ4e-mtp",
