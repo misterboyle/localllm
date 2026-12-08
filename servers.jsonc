@@ -432,7 +432,7 @@
       "args": [
         "--serve",
         "--ctx-size", "1048576",
-        "--kv-quant", "off",
+        "--kv-quant", "4",
         "--os-reserve-gib", "0",
         "--mtp",
         "--metrics",
@@ -440,7 +440,7 @@
         "--top-p", "0.95",
         "--top-k", "20"
       ],
-      "comment": "RAM-EXCLUSIVE with mlx-flash (stop it first): 20.9 GiB resident weights (n-gram streams from SSD) + lazy KV ~22.5 GiB at full 1M (BF16, ~22.5 KiB/token) + fixed floor ~40 GiB (weights+n-gram+pool). Native 1M - no YaRN overrides. Needs box symlink >= 26.12.1 (26.10.x misparses qwen4 norms: 'MISSING WEIGHT' red herring). Ready witness is /v1/models, NOT /health (26.12.2 answers health pre-load). KV A/B: edit --kv-quant here and restart - the per-request kv_quant body field is decorative in 26.12.2. Arm = off since 2026-12-07 (Michael's call): sessions compact at ~89% of window (opencode default reserve, trigger ~891K at 1M limit) so 4 agents at trigger ~= 117 GiB, fits; paired ladder: BF16 +10-14% at 32K/131K over affine-4, tie at shallow; 8-bit slower at depth; counter law (term-probe, three arms): delta = rho x P + term/entry; rho = 30.6/21.2/16.2 KiB/token (off/8/4) = format + 10.6 immobile constant; term = 217/140/99 MiB, linear in rho (8.16 x rho - 34 MiB), byte-deterministic per entry; term = 42% of delta at 10K, 0.8% at the 891K trigger. Generated tokens are NOT the cost driver - the gen excess is a max_tokens output-KV reservation (~20 KiB/mt off arm, none below mt~64) plus a fixed ~16 MiB step when gen crosses ~200; large-max_tokens requests hold it per entry. Decode (BF16 arm, engine-attested): 162 t/s @256, 129 @2K, 132 @32K, 123 @131K; cold prefill 4.8-5.6K t/s. Full A/B + capacity math: qwen4 wiki page."
+      "comment": "RAM-EXCLUSIVE with mlx-flash (stop it first): 20.9 GiB resident weights (n-gram streams from SSD) + lazy KV ~16 GiB at full 1M (4-bit, measured 16.2 KiB/token) + fixed floor ~40 GiB (weights+n-gram+pool). Native 1M - no YaRN overrides. Needs box symlink >= 26.12.1 (26.10.x misparses qwen4 norms: 'MISSING WEIGHT' red herring). Ready witness is /v1/models, NOT /health (26.12.2 answers health pre-load). KV A/B: edit --kv-quant here and restart - the per-request kv_quant body field is decorative in 26.12.2. Arm = 4 since 2026-12-08 (Michael's call; quality confirmed in real use): counter law rho = 30.6/21.2/16.2 KiB/token (off/8/4) = format + 10.6 immobile constant; kv-4 term 99 MiB/entry. Decode @131K (current harness, n=3): tie at gen-512 (off 129.8 vs kv-4 127.6-130.4), off +7% at gen-256 (133.0 vs 123.9, non-overlapping ranges) - short-window effect, no steady-state cost. Capacity: four near-trigger 1M sessions fit kv-4 (~95-105 GiB), not off (~144 GiB, serializes at max-concurrent 1 - the flag stays unset). Full dataset + mechanism notes: qwen4 wiki page."
     },
     "qwen27b-bf16-mtp": {
       "backend": "mlxserve",
