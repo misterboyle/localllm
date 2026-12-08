@@ -425,6 +425,19 @@
         "--prefix-cache-disk", "200GB"
       ]
     },
+    // 4-WORKER SETUP (2026-12-08, Michael's call, same day as bigmac's
+    // mlx-qwen4-big): --max-concurrent 4 + SSD prefix tier (default OFF —
+    // without it idle workers' KV is evicted and re-prefills ~75 s at 800K;
+    // 200GB is this box's tier precedent, vs 500GB on bigmac). Capacity on
+    // 128 GB: four near-trigger sessions (~891K) ≈ 95 GiB, ~105 at full 1M
+    // (measured rho 16.2 KiB/token) + ~40 GiB floor — the kv-4 arm is the
+    // one that fits; overflow is rejected gracefully (request_rejected),
+    // not OOM'd. Batch cost measured on bigmac (same arch, 26.12.2):
+    // per-stream ~2.8x slower under 4-way batch, aggregate decode ~1.4x —
+    // MoE routes to the union of all streams' experts per step, and MTP
+    // speculation collapses to depth=1 batched. lilmac's own batch numbers
+    // unmeasured (solo here is ~150 t/s, so expect ~55/stream if it
+    // transfers).
     "mlx-qwen4": {
       "backend": "mlxserve",
       "model": "~/.localllm/models/Qwen4-35B-A3B-oQ4e-mtp",
@@ -434,6 +447,8 @@
         "--ctx-size", "1048576",
         "--kv-quant", "4",
         "--os-reserve-gib", "0",
+        "--max-concurrent", "4",
+        "--prefix-cache-disk", "200GB",
         "--mtp",
         "--metrics",
         "--temp", "1.0",
