@@ -183,13 +183,14 @@ def group(base: str, model: str, prompts: list, max_tokens: int, timeout: float,
           reasoning_off: bool = False) -> dict:
     """Send the given requests sequentially; return the server's own histogram delta.
 
-    reasoning_off sends "reasoning_effort": "off" — the field mlx-serve's own request
-    schema documents (its strings list "reasoning_effort or enable_thinking"; the pack's
-    chat template supports effort 'off'). The older bare "thinking" body field is NOT in
-    that schema and is believed decorative: the 2026-12-08 cross-chip cells sent
-    thinking:false and the server log still read thinking=true on every request. Verify
-    the knob against the response shape (no reasoning_content) before quoting a row —
-    a thinking-ON cell is not comparable to a peer harness's thinking-OFF rows."""
+    reasoning_off sends "enable_thinking": false — the ONLY per-request thinking-off knob
+    that works in mlx-serve 26.12.2 (probed 2026-12-08, bigmac :30092, five variants:
+    enable_thinking:false was the only one that suppressed reasoning_content;
+    reasoning_effort:"off" — documented in the engine's own request schema — and the bare
+    "thinking" field both return 200 but leave thinking ON; the cross-chip cells'
+    thinking:true log lines were this decorative field at work). Verify against the
+    response shape before quoting a row: a thinking-ON cell is not comparable to a peer
+    harness's thinking-OFF rows."""
     n = len(prompts)
     pre = snapshot(base)
     m0 = mem(base)
@@ -200,7 +201,7 @@ def group(base: str, model: str, prompts: list, max_tokens: int, timeout: float,
                 "max_tokens": max_tokens, "temperature": 0.0, "thinking": thinking,
                 "enable_mtp": mtp, "enable_pld": pld}
         if reasoning_off:
-            body["reasoning_effort"] = "off"
+            body["enable_thinking"] = False
         http_json(f"{base}/v1/chat/completions", body, timeout=timeout)
     s.stop.set()
     s.join(timeout=3)
@@ -236,10 +237,11 @@ def main() -> int:
                          "CODE_TAIL, always fresh per rep (ignore --fresh). Default long; "
                          "short is only for cache-shape probes.")
     ap.add_argument("--no-reasoning", action="store_true",
-                    help="send reasoning_effort:'off' (the pack template's documented knob). "
-                         "The peer harness rows (libre-software/LazyLocalLLM, Dec 2026) are "
-                         "thinking-OFF; a thinking-ON cell is not comparable to them. The bare "
-                         "'thinking' body field is believed decorative (2026-12-08 log witness).")
+                    help="send enable_thinking:false — the only thinking-off knob that works "
+                         "in mlx-serve 26.12.2 (probed 2026-12-08; reasoning_effort:'off' and "
+                         "the bare 'thinking' field are accepted but inert). The peer harness "
+                         "rows (libre-software/LazyLocalLLM, Dec 2026) are thinking-OFF; a "
+                         "thinking-ON cell is not comparable to them.")
     ap.add_argument("--thinking", action="store_true", help="send thinking=true (the daily's shape)")
     ap.add_argument("--fresh", action="store_true",
                     help="new randomised prompt per request (cold prefill every rep, no cache hits)")
