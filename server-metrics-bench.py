@@ -58,6 +58,11 @@ TAIL = " Summarise in one sentence what changes if ErrInvalidID is removed.\n"
 # warm-up, not throughput), while this ask fills max_tokens every time (finish=length).
 LONG_TAIL = (" Write a numbered list of 400 distinct short facts about the ocean, "
              "one line each, and do not stop early.\n")
+# Code-answer tail: the peer-harness protocol (libre-software / LazyLocalLLM, Dec 2026) is
+# a coding answer at greedy temp 0 — code is the most draft-predictable text class, so the
+# tail choice moves the decode rate. Fills max_tokens like LONG_TAIL (finish=length witness).
+CODE_TAIL = (" Implement the missing pieces so this file compiles and passes its tests: "
+             "full error handling, then table-driven tests. Output code only.\n")
 SOUP = ("river stone light wind morning house garden road iron glass table letter music "
         "window mountain paper shadow door winter silver clock bridge harbour quiet "
         "lantern field timber thread mirror meadow anchor valley copper sentence harvest "
@@ -140,6 +145,28 @@ def fresh_prompt(base: str, target: int, rng) -> tuple[str, int]:
     return text, n
 
 
+def fresh_code_prompt(base: str, target: int, rng) -> tuple[str, int]:
+    """A ~`target`-token code prompt no earlier request used: UNIT's lines shuffled with a
+    nonce line, so the prefix cache misses (reps measure cold prefill, not restore).
+    Code-like text on purpose — CODE_TAIL asks for code back, matching the peer protocol's
+    coding-answer class: drafter acceptance tracks text predictability, so a soup prompt
+    would understate our rate against their coding-answer rows. Prompt coherence is not
+    the point; token class and freshness are."""
+    lines = [ln for ln in UNIT.split("\n") if ln.strip()]
+    nonce = " ".join(rng.choice(SOUP) for _ in range(4))
+    n_copies = max(2, target // 8)
+    text, n = "", 0
+    for _ in range(6):
+        shuffled = [ln for _ in range(n_copies) for ln in lines]
+        rng.shuffle(shuffled)
+        text = "\n".join(shuffled) + f"\n// nonce: {nonce}\n" + CODE_TAIL
+        n = count_tokens(base, text)
+        if abs(n - target) <= 0.05 * target:
+            return text, n
+        n_copies = max(2, round(n_copies * target / n))
+    return text, n
+
+
 def mem(base: str) -> dict:
     """The engine's own accounting. Note this is NOT the same instrument as a Reddit-style
     'peak GiB' column, which is whole-Mac wired memory including the engine's pool."""
@@ -152,19 +179,29 @@ def mem(base: str) -> dict:
 
 
 def group(base: str, model: str, prompts: list, max_tokens: int, timeout: float,
-          thinking: bool = False, mtp: bool = True, pld: bool = True) -> dict:
-    """Send the given requests sequentially; return the server's own histogram delta."""
+          thinking: bool = False, mtp: bool = True, pld: bool = True,
+          reasoning_off: bool = False) -> dict:
+    """Send the given requests sequentially; return the server's own histogram delta.
+
+    reasoning_off sends "reasoning_effort": "off" — the field mlx-serve's own request
+    schema documents (its strings list "reasoning_effort or enable_thinking"; the pack's
+    chat template supports effort 'off'). The older bare "thinking" body field is NOT in
+    that schema and is believed decorative: the 2026-12-08 cross-chip cells sent
+    thinking:false and the server log still read thinking=true on every request. Verify
+    the knob against the response shape (no reasoning_content) before quoting a row —
+    a thinking-ON cell is not comparable to a peer harness's thinking-OFF rows."""
     n = len(prompts)
     pre = snapshot(base)
     m0 = mem(base)
     s = Sampler(base)
     s.start()
     for prompt in prompts:
-        http_json(f"{base}/v1/chat/completions",
-                  {"model": model, "messages": [{"role": "user", "content": prompt}],
-                   "max_tokens": max_tokens, "temperature": 0.0, "thinking": thinking,
-                   "enable_mtp": mtp, "enable_pld": pld},
-                  timeout=timeout)
+        body = {"model": model, "messages": [{"role": "user", "content": prompt}],
+                "max_tokens": max_tokens, "temperature": 0.0, "thinking": thinking,
+                "enable_mtp": mtp, "enable_pld": pld}
+        if reasoning_off:
+            body["reasoning_effort"] = "off"
+        http_json(f"{base}/v1/chat/completions", body, timeout=timeout)
     s.stop.set()
     s.join(timeout=3)
     d = delta(pre, snapshot(base))
@@ -192,10 +229,17 @@ def main() -> int:
     ap.add_argument("--depths", default="2048 32768 131072")
     ap.add_argument("--reps", type=int, default=2, help="requests per measured group")
     ap.add_argument("--gen-tokens", type=int, default=256)
-    ap.add_argument("--ask", choices=["long", "short"], default="long",
+    ap.add_argument("--ask", choices=["long", "short", "code"], default="long",
                     help="'short' (one-sentence) answers in 5-49 tokens, which makes the decode "
                          "row a planner-warm-up artefact — see LONG_TAIL. 'long' fills "
-                         "--gen-tokens. Default long; short is only for cache-shape probes.")
+                         "--gen-tokens. 'code' = the peer-protocol arm: shuffled code prompt + "
+                         "CODE_TAIL, always fresh per rep (ignore --fresh). Default long; "
+                         "short is only for cache-shape probes.")
+    ap.add_argument("--no-reasoning", action="store_true",
+                    help="send reasoning_effort:'off' (the pack template's documented knob). "
+                         "The peer harness rows (libre-software/LazyLocalLLM, Dec 2026) are "
+                         "thinking-OFF; a thinking-ON cell is not comparable to them. The bare "
+                         "'thinking' body field is believed decorative (2026-12-08 log witness).")
     ap.add_argument("--thinking", action="store_true", help="send thinking=true (the daily's shape)")
     ap.add_argument("--fresh", action="store_true",
                     help="new randomised prompt per request (cold prefill every rep, no cache hits)")
@@ -214,21 +258,30 @@ def main() -> int:
     base = args.base or f"http://127.0.0.1:{args.port}"
 
     rng = random.Random(1)
-    tail = LONG_TAIL if args.ask == "long" else TAIL
+    tail = {"long": LONG_TAIL, "short": TAIL, "code": CODE_TAIL}[args.ask]
     rows = []
     hdr = f"{'depth':>8} {'decode':>12} {'prefill':>12} {'TTFT':>9} {'peak n':>7}  verdict"
-    print(f"# {base} model={args.model} thinking={args.thinking} fresh={args.fresh} "
+    print(f"# {base} model={args.model} thinking={args.thinking} "
+          f"reasoning_off={args.no_reasoning} ask={args.ask} fresh={args.fresh} "
           f"mtp={not args.no_mtp and not args.plain} pld={not args.plain}\n{hdr}")
     for depth in (int(d) for d in args.depths.split()):
-        prompt, exact_tok = (fresh_prompt(base, depth, rng) if args.fresh
-                             else build_prompt(base, depth, tail=tail))
+        if args.ask == "code":
+            prompt, exact_tok = fresh_code_prompt(base, depth, rng)
+        elif args.fresh:
+            prompt, exact_tok = fresh_prompt(base, depth, rng)
+        else:
+            prompt, exact_tok = build_prompt(base, depth, tail=tail)
         spec_on = not args.no_mtp and not args.plain
         cold = group(base, args.model, [prompt], 1, args.timeout, args.thinking, spec_on,
-                     not args.plain)                                    # cold prefix
-        prompts = [fresh_prompt(base, depth, rng)[0] for _ in range(args.reps)] if args.fresh \
-            else [prompt] * args.reps
+                     not args.plain, args.no_reasoning)                 # cold prefix
+        if args.ask == "code":
+            prompts = [fresh_code_prompt(base, depth, rng)[0] for _ in range(args.reps)]
+        elif args.fresh:
+            prompts = [fresh_prompt(base, depth, rng)[0] for _ in range(args.reps)]
+        else:
+            prompts = [prompt] * args.reps
         warm = group(base, args.model, prompts, args.gen_tokens, args.timeout, args.thinking,
-                     spec_on, not args.plain)
+                     spec_on, not args.plain, args.no_reasoning)
         warm["prompt_tokens_exact"] = exact_tok
         warm["cold_prefill_tps"] = cold.get("prefill_tps")
         rows.append(warm)
