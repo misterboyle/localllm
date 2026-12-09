@@ -436,6 +436,9 @@ do_stop() {
     backend=$(server_field "$name" backend)
     case "$backend" in
       mlxserve | sushi) grace="${MLXSERVE_STOP_GRACE:-50}" ;;
+      # Kapitsa ignores SIGTERM inside the default 2 s (observed 2026-12-09; the
+      # SIGKILL fallback was clean — it runs no child). 10 s lets it shut down itself.
+      kapitsa) grace=10 ;;
     esac
 
     # SIGTERM first, then wait out the grace window
