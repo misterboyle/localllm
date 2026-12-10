@@ -374,6 +374,28 @@
         "--metrics"
       ]
     },
+    // ds41f-mxfp4 two-door head-to-head, arm B (2026-12-10): the SAME mlx-serve 26.12.2
+    // binary's embedded ds4 engine (--engine auto routes general.architecture=deepseek41,
+    // read off shard 1's header) serving antirez's 9-shard GGUF (467.2 GiB; 278 GiB
+    // resident, the 188.8 GiB FP8 Engram tables stream from disk) + the kernelpool DSpark
+    // drafter sidecar beside the model (DeepSeek-V4.1-Flash-1017-DSpark.gguf, 8.0 GiB,
+    // same checkpoint revision 1bae0e1 as the main pack). --dspark arms the ds4 DSpark
+    // runtime (greedy-only; the bench is temp 0). Both doors drafted, so the comparison
+    // isolates the engine. Sequential with mlx-deepseek — one-slot residents.
+    "mlx-deepseek-ds4": {
+      "backend": "mlxserve",
+      "model": "~/.localllm/models/DeepSeek-V4.1-Flash-1017-MXFP4-experts",
+      "port": 30093,
+      "args": [
+        "--serve",
+        "--ctx-size", "1048576",
+        "--temp", "1.0",
+        "--top-p", "0.95",
+        "--dspark",
+        "--metrics"
+      ],
+      "comment": "ds4 door + ds41f-mxfp4 + DSpark sidecar. Ready witness /v1/models; boot log must show the ds4 engine and the dspark runtime armed. First request after boot is slow (warm-up) — the bench's cold-prefill row absorbs it, rates come from the warm group."
+    },
     // glm-sushi: GLM-5.3-Flash Sushi-2.4bpw (EXL3, 97.8 GB pack) on STOCK
     // mlx-serve (binary pinned in ./serve — 26.11.1 since 2026-11-03). 26.10.2 was
     // the first release where "Sushi's GLM-5.3, MiMo and BF16 Flash Next packs load
