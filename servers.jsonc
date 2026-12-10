@@ -526,6 +526,37 @@
       ],
       "comment": "bigmac's Qwen4 arm — mirror of lilmac mlx-qwen4 plus the 4-worker setup (see comment above). Start: ssh bigmac 'cd ~/localllm && ./serve start mlx-qwen4-big'. Ready witness /v1/models. First request after boot is slow (kernel warm-up) — discard or repeat before quoting rates."
     },
+    // ---- :30089 Qwen4 ENGINE TOGGLE (2026-12-09) --------------------------------
+    // Three engines, one port, one opencode provider (mlx-qwen4 → :30089/v1, model id
+    // Qwen4-35B-A3B-oQ4e-mtp — every arm advertises that id or ignores the field).
+    // The collision guard keeps them mutually exclusive; switching drops assistant
+    // sessions one turn because this server IS the session's backend.
+    //   ./serve stop mlx-qwen4 && ./serve start qwen4-omlx
+    //   ./serve stop qwen4-omlx && ./serve start qwen4-kapitsa
+    //   ./serve stop qwen4-kapitsa && ./serve start mlx-qwen4     (back to daily)
+    // oMLX serves the SAME oQ4e-mtp pack (model-dir discovery; advertised id = dir
+    // name). Its MTP lives in ~/.omlx/model_settings.json — oMLX defaults it OFF.
+    // Kapitsa serves ITS OWN quant (nace-ai/Qwen4-35B-A3B-MLX-4bit, 35.35 GB: experts
+    // 4-bit g64 + trunk 8-bit + PLE 4-bit g32, KL 0.091) — engine-vs-engine, not
+    // pack-controlled; it ignores the request model field by default. Loads at serve
+    // time; --private keeps it loopback-only and out of Bonjour cluster discovery.
+    // Readiness witnesses: mlx-serve /v1/models loaded:true (its /health answers
+    // pre-load); oMLX /v1/models answers at boot, model lands on first request (~15 s);
+    // Kapitsa loads during serve. Measured on lilmac, peer protocol, client-side
+    // (2026-12-09): mlx-serve 250.8/204.5 t/s (1K/4K), oMLX 232.7/220.4 — a tie
+    // inside the depth flip; oMLX TTFT carries a fixed ~5.3 s overhead.
+    "qwen4-omlx": {
+      "backend": "omlx",
+      "model": "~/.localllm/models",
+      "port": 30089,
+      "args": []
+    },
+    "qwen4-kapitsa": {
+      "backend": "kapitsa",
+      "model": "nace-ai/Qwen4-35B-A3B-MLX-4bit",
+      "port": 30089,
+      "args": []
+    },
     "qwen27b-bf16-mtp": {
       "backend": "mlxserve",
       "model": "~/.localllm/models/Qwen3.8-27B-bf16-MTP-MLX",

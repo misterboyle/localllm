@@ -150,6 +150,19 @@ MLXSERVE_BIN="${MLXSERVE_BIN:-${HOME}/.localllm/bin/mlx-serve}"
 # brew-managed binary upgrades itself without moving this launcher's target.
 SUSHI_BIN="${SUSHI_BIN:-/opt/homebrew/bin/sushi}"
 
+# oMLX (jundot/omlx) — peer engine for the :30089 Qwen4 engine toggle. Source install
+# in its own venv (git main @ 0.8.6rc1, custom kernels built against Xcode's Metal
+# Toolchain component — `xcodebuild -downloadComponent MetalToolchain` if a rebuild
+# ever fails with "missing Metal Toolchain"). Pin = the venv path; re-pin by
+# recreating the venv. Binds 127.0.0.1 by default (2026-09-13 rule satisfied).
+OMLX_BIN="${OMLX_BIN:-${HOME}/omlx-venv/bin/omlx}"
+
+# Kapitsa (nace-ai) — peer engine, tarball install pinned by the mlx-serve symlink
+# pattern: ~/.localllm/bin/kapitsa -> the versioned dist. The brew tap formula lags
+# (0.2.43 has no Qwen4 catalog entry even on main's catalog.cpp); the 0.2.45 tarball
+# takes a full HF repo id in --model, which the catalog aliases do not cover.
+KAPITSA_BIN="${KAPITSA_BIN:-${HOME}/.localllm/bin/kapitsa}"
+
 # Build mlx-serve command line
 build_mlxserve_cmd() {
   local name="$1"
@@ -209,6 +222,52 @@ build_sushi_cmd() {
   args=$(server_args "$name")
 
   echo "$SUSHI_BIN --model '$model' --port $port --host 127.0.0.1 $args"
+}
+
+# Build oMLX command line. oMLX discovers models from --model-dir (a directory of
+# packs), so the entry's model field IS the model-dir; it advertises each pack by its
+# directory name — for the oQ4e-mtp pack that is the same id mlx-serve advertises, so
+# the opencode provider is untouched by the swap. MTP is NOT a flag: it lives in
+# ~/.omlx/model_settings.json (oMLX defaults mtp_enabled OFF — the file must say so).
+# --headless keeps inference+admin APIs without the web UI; binds loopback by default.
+build_omlx_cmd() {
+  local name="$1"
+  local model port args
+
+  model=$(expand_path "$(server_field "$name" model)")
+  port=$(server_field "$name" port)
+  args=$(server_args "$name")
+
+  if [ ! -x "$OMLX_BIN" ]; then
+    echo "  error: no executable omlx at $OMLX_BIN" >&2
+    echo "         rebuild: /opt/homebrew/bin/python3.12 -m venv ~/omlx-venv && cd ~/omlx-src && PATH=\$HOME/omlx-venv/bin:\$PATH make PYTHON=\$HOME/omlx-venv/bin/python3 install" >&2
+    return 1
+  fi
+
+  echo "$OMLX_BIN serve --model-dir '$model' --port $port --headless $args"
+}
+
+# Build Kapitsa command line. --model takes a catalog alias OR a full HF repo id
+# (org/name) — the Qwen4 pack is repo-id-only (no catalog alias in 0.2.45).
+# --private pins loopback AND keeps the server out of Kapitsa's Bonjour cluster
+# discovery (serve defaults to 0.0.0.0 and network-visible — the 2026-09-13 rule).
+# Kapitsa ignores the request's model field by default, so the opencode provider's
+# model id passes through even though Kapitsa advertises its own.
+build_kapitsa_cmd() {
+  local name="$1"
+  local model port args
+
+  model=$(expand_path "$(server_field "$name" model)")
+  port=$(server_field "$name" port)
+  args=$(server_args "$name")
+
+  if [ ! -x "$KAPITSA_BIN" ]; then
+    echo "  error: no executable kapitsa at $KAPITSA_BIN" >&2
+    echo "         pin it: ln -sfn ~/kapitsa-dist/kapitsa-<v>-darwin-arm64/kapitsa ~/.localllm/bin/kapitsa" >&2
+    return 1
+  fi
+
+  echo "$KAPITSA_BIN serve --model '$model' --port $port --private $args"
 }
 
 # Build mlx command line
@@ -290,6 +349,10 @@ do_start() {
       cmd=$(build_mlxserve_cmd "$name")
     elif [ "$backend" = "sushi" ]; then
       cmd=$(build_sushi_cmd "$name")
+    elif [ "$backend" = "omlx" ]; then
+      cmd=$(build_omlx_cmd "$name")
+    elif [ "$backend" = "kapitsa" ]; then
+      cmd=$(build_kapitsa_cmd "$name")
     else
       cmd=$(build_llamacpp_cmd "$name")
     fi
@@ -314,11 +377,16 @@ do_start() {
   # Poll instead of the old single probe: 100 GB-class loads (llama.cpp AND
   # mlx-serve) routinely outlast a fixed 3s wait and false-alarmed ✗ on a
   # healthy boot. Now: first check after 3s, then every 5s up to ~60s.
+  # /v1/models fallback for engines without /health (oMLX, Kapitsa): the port
+  # answering IS the readiness these two have — oMLX lists models at boot and
+  # loads on the first request (~15 s for the 33 GB pack), so its first chat
+  # request is slow by design, not a failed start.
   for name in "${targets[@]}"; do
     local port tries
     port=$(server_field "$name" port)
     tries=0
-    while ! curl -sf "http://localhost:$port/health" > /dev/null 2>&1; do
+    while ! curl -sf "http://localhost:$port/health" > /dev/null 2>&1 \
+       && ! curl -sf "http://localhost:$port/v1/models" > /dev/null 2>&1; do
       tries=$((tries + 1))
       if [ "$tries" -ge 12 ]; then
         echo "  ✗ $name (localhost:$port) — not healthy after ~60s; check $LOG_DIR/${name}.log"
@@ -368,6 +436,9 @@ do_stop() {
     backend=$(server_field "$name" backend)
     case "$backend" in
       mlxserve | sushi) grace="${MLXSERVE_STOP_GRACE:-50}" ;;
+      # Kapitsa ignores SIGTERM inside the default 2 s (observed 2026-12-09; the
+      # SIGKILL fallback was clean — it runs no child). 10 s lets it shut down itself.
+      kapitsa) grace=10 ;;
     esac
 
     # SIGTERM first, then wait out the grace window
@@ -391,6 +462,15 @@ do_stop() {
       else
         echo " done"
       fi
+    fi
+
+    # oMLX's CLI spawns an `omlx-server` child; killing the parent leaves the child
+    # holding the port — the 2026-12-09 zombie: the pidfile was gone, status read
+    # "not running", and the next start died on "Address already in use" (exit 3)
+    # while the dead server kept serving benchmarks. Sweep the child by name.
+    if [ "$backend" = "omlx" ]; then
+      pkill -f "omlx-server" 2>/dev/null || true
+      sleep 0.5
     fi
 
     rm -f "$pidfile"
@@ -436,6 +516,8 @@ case "${1:-help}" in
            elif [ "$backend" = "optiq" ]; then build_optiq_cmd "$name"
            elif [ "$backend" = "mlxserve" ]; then build_mlxserve_cmd "$name"
            elif [ "$backend" = "sushi" ]; then build_sushi_cmd "$name"
+           elif [ "$backend" = "omlx" ]; then build_omlx_cmd "$name"
+           elif [ "$backend" = "kapitsa" ]; then build_kapitsa_cmd "$name"
            else build_llamacpp_cmd "$name"; fi; echo ;;
   *)       echo "Usage: $0 {start|stop|status|cmd} [server1] [server2] ..."
            echo ""
