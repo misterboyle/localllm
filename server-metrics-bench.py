@@ -180,7 +180,8 @@ def mem(base: str) -> dict:
 
 def group(base: str, model: str, prompts: list, max_tokens: int, timeout: float,
           thinking: bool = False, mtp: bool = True, pld: bool = True,
-          reasoning_off: bool = False) -> dict:
+          reasoning_off: bool = False, temp: float = 0.0,
+          top_p: float | None = None) -> dict:
     """Send the given requests sequentially; return the server's own histogram delta.
 
     reasoning_off sends "enable_thinking": false — the ONLY per-request thinking-off knob
@@ -198,8 +199,10 @@ def group(base: str, model: str, prompts: list, max_tokens: int, timeout: float,
     s.start()
     for prompt in prompts:
         body = {"model": model, "messages": [{"role": "user", "content": prompt}],
-                "max_tokens": max_tokens, "temperature": 0.0, "thinking": thinking,
+                "max_tokens": max_tokens, "temperature": temp, "thinking": thinking,
                 "enable_mtp": mtp, "enable_pld": pld}
+        if top_p is not None:
+            body["top_p"] = top_p
         if reasoning_off:
             body["enable_thinking"] = False
         http_json(f"{base}/v1/chat/completions", body, timeout=timeout)
@@ -254,6 +257,15 @@ def main() -> int:
                          "baseline that prices speculation per depth. The engine's own "
                          "serial_cell field in [spec-stats] is a planner probe and reads the same "
                          "value at every depth, so it cannot answer this (measured 2026-11-25).")
+    ap.add_argument("--temp", type=float, default=0.0,
+                    help="sampling temperature sent per request (default 0, greedy: the "
+                         "deterministic same-token comparison). Pass the arm's real sampling "
+                         "(e.g. --temp 1.0 --top-p 0.95) when the question is the rate under "
+                         "production-shaped traffic: draft acceptance keys on temperature, and "
+                         "the DeepSeek 77.5 t/s anchor was temp-1.0 production, not greedy.")
+    ap.add_argument("--top-p", dest="top_p", type=float, default=None,
+                    help="nucleus top_p sent per request (default: omitted, server default). "
+                         "Only meaningful with --temp > 0.")
     ap.add_argument("--timeout", type=float, default=1800)
     ap.add_argument("--out", default="")
     args = ap.parse_args()
@@ -265,7 +277,8 @@ def main() -> int:
     hdr = f"{'depth':>8} {'decode':>12} {'prefill':>12} {'TTFT':>9} {'peak n':>7}  verdict"
     print(f"# {base} model={args.model} thinking={args.thinking} "
           f"reasoning_off={args.no_reasoning} ask={args.ask} fresh={args.fresh} "
-          f"mtp={not args.no_mtp and not args.plain} pld={not args.plain}\n{hdr}")
+          f"mtp={not args.no_mtp and not args.plain} pld={not args.plain} "
+          f"temp={args.temp} top_p={args.top_p}\n{hdr}")
     for depth in (int(d) for d in args.depths.split()):
         if args.ask == "code":
             prompt, exact_tok = fresh_code_prompt(base, depth, rng)
@@ -275,7 +288,7 @@ def main() -> int:
             prompt, exact_tok = build_prompt(base, depth, tail=tail)
         spec_on = not args.no_mtp and not args.plain
         cold = group(base, args.model, [prompt], 1, args.timeout, args.thinking, spec_on,
-                     not args.plain, args.no_reasoning)                 # cold prefix
+                     not args.plain, args.no_reasoning, args.temp, args.top_p)  # cold prefix
         if args.ask == "code":
             prompts = [fresh_code_prompt(base, depth, rng)[0] for _ in range(args.reps)]
         elif args.fresh:
@@ -283,7 +296,7 @@ def main() -> int:
         else:
             prompts = [prompt] * args.reps
         warm = group(base, args.model, prompts, args.gen_tokens, args.timeout, args.thinking,
-                     spec_on, not args.plain, args.no_reasoning)
+                     spec_on, not args.plain, args.no_reasoning, args.temp, args.top_p)
         warm["prompt_tokens_exact"] = exact_tok
         warm["cold_prefill_tps"] = cold.get("prefill_tps")
         rows.append(warm)

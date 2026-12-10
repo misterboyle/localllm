@@ -39,19 +39,21 @@ smb = importlib.util.module_from_spec(_spec)
 _spec.loader.exec_module(smb)
 
 
-def stream_one(base, model, prompt, max_tokens, timeout, out, idx):
+def stream_one(base, model, prompt, max_tokens, timeout, out, idx, temp=0.0, top_p=None):
     """Fire one streaming request; record per-stream timing into out[idx]."""
     body = {
         "model": model,
         "messages": [{"role": "user", "content": prompt}],
         "max_tokens": max_tokens,
-        "temperature": 0.0,
+        "temperature": temp,
         "thinking": False,
         "enable_mtp": True,
         "enable_pld": True,
         "stream": True,
         "stream_options": {"include_usage": True},
     }
+    if top_p is not None:
+        body["top_p"] = top_p
     data = json.dumps(body).encode()
     req = urllib.request.Request(
         f"{base}/v1/chat/completions", data=data,
@@ -117,6 +119,10 @@ def main():
     ap.add_argument("--concurrency", type=int, default=4)
     ap.add_argument("--gen-tokens", type=int, default=256)
     ap.add_argument("--timeout", type=float, default=1800)
+    ap.add_argument("--temp", type=float, default=0.0,
+                    help="sampling temperature per stream (default 0, greedy)")
+    ap.add_argument("--top-p", dest="top_p", type=float, default=None,
+                    help="nucleus top_p per stream (default: omitted, server default)")
     ap.add_argument("--out", default="")
     args = ap.parse_args()
     base = f"http://127.0.0.1:{args.port}"
@@ -132,7 +138,8 @@ def main():
         results = [None] * args.concurrency
         threads = [threading.Thread(
             target=stream_one,
-            args=(base, args.model, p, args.gen_tokens, args.timeout, results, i))
+            args=(base, args.model, p, args.gen_tokens, args.timeout, results, i,
+                  args.temp, args.top_p))
             for i, p in enumerate(prompts)]
         t0 = time.perf_counter()
         for t in threads:
