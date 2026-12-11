@@ -181,7 +181,7 @@ def mem(base: str) -> dict:
 def group(base: str, model: str, prompts: list, max_tokens: int, timeout: float,
           thinking: bool = False, mtp: bool = True, pld: bool = True,
           reasoning_off: bool = False, temp: float = 0.0,
-          top_p: float | None = None) -> dict:
+          top_p: float | None = None, enable_thinking: bool = False) -> dict:
     """Send the given requests sequentially; return the server's own histogram delta.
 
     reasoning_off sends "enable_thinking": false — the ONLY per-request thinking-off knob
@@ -205,6 +205,8 @@ def group(base: str, model: str, prompts: list, max_tokens: int, timeout: float,
             body["top_p"] = top_p
         if reasoning_off:
             body["enable_thinking"] = False
+        if enable_thinking:
+            body["enable_thinking"] = True
         http_json(f"{base}/v1/chat/completions", body, timeout=timeout)
     s.stop.set()
     s.join(timeout=3)
@@ -240,11 +242,17 @@ def main() -> int:
                          "CODE_TAIL, always fresh per rep (ignore --fresh). Default long; "
                          "short is only for cache-shape probes.")
     ap.add_argument("--no-reasoning", action="store_true",
-                    help="send enable_thinking:false — the only thinking-off knob that works "
-                         "in mlx-serve 26.12.2 (probed 2026-12-08; reasoning_effort:'off' and "
-                         "the bare 'thinking' field are accepted but inert). The peer harness "
-                         "rows (libre-software/LazyLocalLLM, Dec 2026) are thinking-OFF; a "
+                    help="send enable_thinking:false — the only working thinking-off knob "
+                         "in mlx-serve 26.12.2 (reasoning_effort:'off' and the bare 'thinking' "
+                         "field are accepted but inert). The peer harness rows "
+                         "(libre-software/LazyLocalLLM, Dec 2026) are thinking-OFF; a "
                          "thinking-ON cell is not comparable to them.")
+    ap.add_argument("--enable-thinking", dest="enable_thinking", action="store_true",
+                    help="send enable_thinking:true — pins the thinking-ON shape explicitly. "
+                         "The MLX deepseek_v41 template defaults thinking ON, but the ds4 "
+                         "engine's door defaults OFF (probed 2026-12-10: enable_thinking:true "
+                         "works per-request there, reasoning_content present), so a like-for-like "
+                         "pair across doors needs this. Mutually exclusive with --no-reasoning.")
     ap.add_argument("--thinking", action="store_true", help="send thinking=true (the daily's shape)")
     ap.add_argument("--fresh", action="store_true",
                     help="new randomised prompt per request (cold prefill every rep, no cache hits)")
@@ -269,6 +277,8 @@ def main() -> int:
     ap.add_argument("--timeout", type=float, default=1800)
     ap.add_argument("--out", default="")
     args = ap.parse_args()
+    if args.no_reasoning and args.enable_thinking:
+        ap.error("--no-reasoning and --enable-thinking are mutually exclusive")
     base = args.base or f"http://127.0.0.1:{args.port}"
 
     rng = random.Random(1)
@@ -278,7 +288,7 @@ def main() -> int:
     print(f"# {base} model={args.model} thinking={args.thinking} "
           f"reasoning_off={args.no_reasoning} ask={args.ask} fresh={args.fresh} "
           f"mtp={not args.no_mtp and not args.plain} pld={not args.plain} "
-          f"temp={args.temp} top_p={args.top_p}\n{hdr}")
+          f"temp={args.temp} top_p={args.top_p} enable_thinking={args.enable_thinking}\n{hdr}")
     for depth in (int(d) for d in args.depths.split()):
         if args.ask == "code":
             prompt, exact_tok = fresh_code_prompt(base, depth, rng)
@@ -288,7 +298,8 @@ def main() -> int:
             prompt, exact_tok = build_prompt(base, depth, tail=tail)
         spec_on = not args.no_mtp and not args.plain
         cold = group(base, args.model, [prompt], 1, args.timeout, args.thinking, spec_on,
-                     not args.plain, args.no_reasoning, args.temp, args.top_p)  # cold prefix
+                     not args.plain, args.no_reasoning, args.temp, args.top_p,
+                     args.enable_thinking)                             # cold prefix
         if args.ask == "code":
             prompts = [fresh_code_prompt(base, depth, rng)[0] for _ in range(args.reps)]
         elif args.fresh:
@@ -296,7 +307,8 @@ def main() -> int:
         else:
             prompts = [prompt] * args.reps
         warm = group(base, args.model, prompts, args.gen_tokens, args.timeout, args.thinking,
-                     spec_on, not args.plain, args.no_reasoning, args.temp, args.top_p)
+                     spec_on, not args.plain, args.no_reasoning, args.temp, args.top_p,
+                     args.enable_thinking)
         warm["prompt_tokens_exact"] = exact_tok
         warm["cold_prefill_tps"] = cold.get("prefill_tps")
         rows.append(warm)
