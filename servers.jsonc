@@ -374,29 +374,6 @@
         "--metrics"
       ]
     },
-    // ds41f-mxfp4 two-door head-to-head, arm B (2026-12-10): the SAME mlx-serve 26.12.2
-    // binary's embedded ds4 engine (--engine auto routes general.architecture=deepseek41,
-    // read off shard 1's header) serving antirez's 9-shard GGUF (467.2 GiB; 278 GiB
-    // resident, the 188.8 GiB FP8 Engram tables stream from disk) + the kernelpool DSpark
-    // drafter sidecar beside the model (DeepSeek-V4.1-Flash-1017-DSpark.gguf, 8.0 GiB,
-    // same checkpoint revision 1bae0e1 as the main pack). --dspark arms the ds4 DSpark
-    // runtime (greedy-only; the bench is temp 0). Both doors drafted, so the comparison
-    // isolates the engine. Sequential with mlx-deepseek — one-slot residents.
-    "mlx-deepseek-ds4": {
-      "backend": "mlxserve",
-      "model": "~/.localllm/models/DeepSeek-V4.1-Flash-1017-MXFP4-experts/DeepSeek-V4.1-Flash-1017-MXFP4.gguf",
-      "port": 30093,
-      "args": [
-        "--serve",
-        "--ctx-size", "1048576",
-        "--engine", "ds4",
-        "--temp", "1.0",
-        "--top-p", "0.95",
-        "--dspark",
-        "--metrics"
-      ],
-      "comment": "ds4 door + merged ds41f-mxfp4 (single 467.15 GiB GGUF, merged 2026-12-10 from the 9 shards; the ds4 engine reads one file, #586). --engine ds4 is FORCED: auto routes split_count>1 to llama.cpp, which cannot load the deepseek41 layout. --dspark is INERT on this build: engine_pick.ds4Spec skips the sidecar for deepseek41 (the pinned September ds4 refuses V4.1 support GGUFs) — the arm runs plain decode by construction; the like-for-like control is the MLX arm's --plain pass. Ready witness /v1/models."
-    },
     // glm-sushi: GLM-5.3-Flash Sushi-2.4bpw (EXL3, 97.8 GB pack) on STOCK
     // mlx-serve (binary pinned in ./serve — 26.11.1 since 2026-11-03). 26.10.2 was
     // the first release where "Sushi's GLM-5.3, MiMo and BF16 Flash Next packs load
