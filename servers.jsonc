@@ -370,8 +370,15 @@
         // 1M is the pack's own window; naming it keeps the opencode limits honest.
         "--ctx-size", "1048576",
         "--temp", "1.0",
-        "--top-p", "0.95",
-        "--metrics"
+        // Flag set = the 2026-12-02 live serving spec (same list as the
+        // com.michael.mlx-serve LaunchDaemon plist; the measured arm: 77.5 t/s
+        // @≥800K). Prefix-cache disk tier + 8 GB mem tier matter for agent
+        // workloads; shutdown-persist keeps the tier warm across restarts.
+        "--top-p", "1.0",
+        "--metrics",
+        "--prefix-cache-disk", "500GB",
+        "--prefix-cache-mem", "8GB",
+        "--shutdown-persist-secs", "45"
       ]
     },
     // glm-sushi: GLM-5.3-Flash Sushi-2.4bpw (EXL3, 97.8 GB pack) on STOCK
