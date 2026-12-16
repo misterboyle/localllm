@@ -346,50 +346,61 @@
     // pool, and the pool is a wall no --os-reserve-gib moves. Its port (30088) is
     // unique, so serve's collision guard does NOT keep them apart —
     // ./serve stop mlx-flash-big FIRST.
-    // Standard mlxserve play (2026-12-16): disk tier + hot-cache budget + SIGTERM
-    // drain, sized for this 128 GB box. --prefix-cache-disk 200GB matches the
-    // other lilmac entries (free 424G; the 64 GiB reserve binds it cleanly), while
-    // the bigmac arm uses 500GB because it has 3.4 TiB free. --prefix-cache-mem
-    // 8GB is DeepSeek-specific: the auto-raise clause does not fire for
-    // deepseek_v41, and the 2 GB default holds only ~570K tokens, so every deep
-    // session evicts itself ([[deepseek-v4-1-flash]] measured 50 budget-skip and
-    // 3,693 LRU lines on the 2 GB run).
-    // NOT set: --kv-quant (reference pack; 8-bit KV buys ~3 GB and puts loss on
-    // the one thing kept exact) and --os-reserve-gib 0 (default 8 GB is affordable
-    // headroom here).
+    // NOT set: --kv-quant (reference pack; 8-bit KV is the lever if a second
+    // 1M session is wanted), --os-reserve-gib 0 (the 128 GB box could not admit
+    // its own prefill; here the default 8 GB is affordable headroom). Set below:
+    // prefix-cache disk tier + 8 GB mem tier + shutdown-persist, the 2026-12-02
+    // live serving spec (measured arm: 77.5 t/s @≥800K on bigmac).
     // Speculative decode stays at engine defaults: V4.1 auto-runs the draft stages
     // the pack ships unless --no-mtp; --dspark is the embedded ds4 runtime for
-    // .gguf inputs and does nothing to a safetensors pack. Measured live 2026-12-16:
-    // 92.05 t/s with MTP vs 42.21 serial (pld off) = 2.18x; the engine's own log
-    // prints mtp=enabled depth=6 + [spec-stats] accepts.
+    // .gguf inputs and does nothing to a safetensors pack.
     // Sampling: the card is temp 1.0, top_p 1.0 (HF README, fetched 2026-12-16).
     // Thinking is ON by default at effort "high"; effort is a per-request
     // reasoning_effort field (low|high|max, or 1-100) — no server-side flag.
-    // DeepSeek V4.1 Flash 1017, iQ-MLX Pruned192 2.25bpw — the 128 GB fit
-    // (192 of 384 experts kept, GPTQ 2-bit; MXFP8 trunk; ~92 GB resident,
-    // engram 203 GB pread from SSD, DSpark + thinking on by default).
-    // TB3 transfer from bigmac 2026-12-16. The lossless path this entry
-    // previously named never existed on this box (288 GB resident > pool).
-    // ONE-SLOT ARM: ~95-100 GB resident alone; co-resident with qwen4
-    // (22.4 GB) exceeds the ~110 GiB pool — stop one before starting the
-    // other. Requires mlx-serve >= 26.11.2 (2-bit group-128 fused kernels).
     "mlx-deepseek": {
       "backend": "mlxserve",
-      "model": "~/.localllm/models/DeepSeek-V4.1-Flash-1017-MLX-Serve-iQ-MLX-Pruned192-2.25bpw",
+      "model": "~/.localllm/models/DeepSeek-V4.1-Flash-1017-MLX-Serve-Lossless",
       "port": 30088,
       "args": [
         // HTTP mode is NOT mlx-serve's default (interactive chat is).
         "--serve",
         // 1M is the pack's own window; naming it keeps the opencode limits honest.
-        // Sparse attention keeps KV small (~3.6 KiB/tok); the engine sizes the
-        // context to what fits and refuses a load that would not.
+        "--ctx-size", "1048576",
+        "--temp", "1.0",
+        // Flag set = the 2026-12-02 live serving spec (same list as the
+        // com.michael.mlx-serve LaunchDaemon plist; the measured arm: 77.5 t/s
+        // @≥800K). Prefix-cache disk tier + 8 GB mem tier matter for agent
+        // workloads; shutdown-persist keeps the tier warm across restarts.
+        "--top-p", "1.0",
+        "--metrics",
+        "--prefix-cache-disk", "500GB",
+        "--prefix-cache-mem", "8GB",
+        "--shutdown-persist-secs", "45"
+      ]
+    },
+    // lilmac's Pruned192 arm (2026-12-16 split): the 128 GB fit, 192 of 384
+    // experts at 2-bit GPTQ, MXFP8 trunk, ~92 GB resident, engram 203 GB pread
+    // from SSD, DSpark + thinking on by default. Same port as mlx-deepseek
+    // ON PURPOSE — serve separates same-port entries by pidfile, and only one
+    // runs per box. Standard mlxserve play sized for lilmac: 200GB disk tier
+    // (free 424G, the 64 GiB reserve binds it cleanly), 8GB mem tier (deepseek_v41
+    // does not auto-raise; the 2 GB default evicts deep sessions), SIGTERM drain.
+    // Sampling matches the card: temp 1.0, top_p 1.0. Measured live 2026-12-16:
+    // MTP 55.7 t/s vs serial 39.6 (temp 1.0, thinking on) = 1.41x; ~46 t/s at
+    // 140K depth is the verify-row cliff, not a failure.
+    "mlx-deepseek-pruned": {
+      "backend": "mlxserve",
+      "model": "~/.localllm/models/DeepSeek-V4.1-Flash-1017-MLX-Serve-iQ-MLX-Pruned192-2.25bpw",
+      "port": 30088,
+      "args": [
+        "--serve",
         "--ctx-size", "1048576",
         "--temp", "1.0",
         "--top-p", "1.0",
+        "--metrics",
         "--prefix-cache-disk", "200GB",
         "--prefix-cache-mem", "8GB",
-        "--shutdown-persist-secs", "45",
-        "--metrics"
+        "--shutdown-persist-secs", "45"
       ]
     },
     // glm-sushi: GLM-5.3-Flash Sushi-2.4bpw (EXL3, 97.8 GB pack) on STOCK
