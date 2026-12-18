@@ -487,6 +487,58 @@
       ],
       "comment": "RAM-EXCLUSIVE with mlx-flash (stop it first): 20.9 GiB resident weights (n-gram streams from SSD) + lazy KV ~16 GiB at full 1M (4-bit, measured 16.2 KiB/token) + fixed floor ~40 GiB (weights+n-gram+pool). Native 1M - no YaRN overrides. Needs box symlink >= 26.12.1 (26.10.x misparses qwen4 norms: 'MISSING WEIGHT' red herring). Ready witness is /v1/models, NOT /health (26.12.2 answers health pre-load). KV A/B: edit --kv-quant here and restart - the per-request kv_quant body field is decorative in 26.12.2. Arm = 4 since 2026-12-08 (Michael's call; quality confirmed in real use): counter law rho = 30.6/21.2/16.2 KiB/token (off/8/4) = format + 10.6 immobile constant; kv-4 term 99 MiB/entry. Decode @131K (current harness, n=3): tie at gen-512 (off 129.8 vs kv-4 127.6-130.4), off +7% at gen-256 (133.0 vs 123.9, non-overlapping ranges) - short-window effect, no steady-state cost. Capacity: four near-trigger 1M sessions fit kv-4 (~95-105 GiB), not off (~144 GiB, serializes at max-concurrent 1 - the flag stays unset). Full dataset + mechanism notes: qwen4 wiki page."
     },
+    // NemoChonk Nano oQ4e — takes qwen4's slot (:30089) RAM-exclusive. This
+    // entry uses the unfused repack, which stock upstream loads without the
+    // shelved oMLX fused-loader patch. Engine = PR #1862 head 688e9cb, which
+    // includes #1864's prefill scope-pin fix and #1867's Pixtral release.
+    // Start via the documented per-call override:
+    //   MLXSERVE_BIN=~/mlx-serve-pr1862/zig-out/bin/mlx-serve ./serve start nemo-oq4e
+    // Flags = the verified bigmac combo (kv-8, MTP, serial decode, PLD off)
+    // plus --warmup-full. No SSD prefix tier: the old disk-cache restore was
+    // the swap hazard, and this entry should prove the scope fix clean.
+    // Ready witness = /v1/models (health answers pre-load, same law as qwen4).
+    "nemo-oq4e": {
+      "backend": "mlxserve",
+      "model": "~/.localllm/models/NemoChonk-Nano-oQ4e-mtp-unfused",
+      "port": 30089,
+      "args": [
+        "--serve",
+        "--ctx-size", "262144",
+        "--kv-quant", "8",
+        "--os-reserve-gib", "0",
+        "--max-concurrent", "1",
+        "--no-batched-decode",
+        "--no-pld",
+        "--mtp",
+        "--metrics",
+        "--temp", "1.0",
+        "--top-p", "1.0",
+        "--warmup-full"
+      ],
+      "comment": "NemoChonk Nano oQ4e unfused repack (2135 tensors, 58,435,994,492 bytes; stock root MXFP4 quantization + root MTP). Requires MLXSERVE_BIN=~/mlx-serve-pr1862/zig-out/bin/mlx-serve (PR #1862 @ 688e9cb). Rollback = ./serve stop nemo-oq4e && ./serve start mlx-qwen4-big. The fused oQ4e pack remains on disk but this entry does not use it; ctx 262144 for the 128 GB trial box."
+    },
+    // NemoChonk Nano LOSSLESS drop on the patched master build — the proven
+    // path (pre-patch binary ran the full ladder on this box; patched binary
+    // loaded it + passed 6/6 startup warm requests with the oQ4e flags).
+    // oQ4e pack is parked until the sliceLinearRows leak is fixed (see
+    // bigmac ~/nemochonk/memos/oq4e-load-diagnosis.md). ctx 524288 = the
+    // value the original drop server ran; kv-8 near-lossless; MTP default on.
+    "nemo-drop": {
+      "backend": "mlxserve",
+      "model": "~/.localllm/models/NemoChonk-Nano-orig-src",
+      "port": 30089,
+      "args": [
+        "--serve",
+        "--ctx-size", "524288",
+        "--kv-quant", "8",
+        "--os-reserve-gib", "0",
+        "--mtp",
+        "--metrics",
+        "--temp", "1.0",
+        "--top-p", "1.0"
+      ],
+      "comment": "Lossless NemoChonk Nano drop (orig-src = the 4-shard consolidated repo). Patched engine via MLXSERVE_BIN=~/mlx-serve-upstream/zig-out/bin/mlx-serve. Rollback = ./serve stop nemo-drop && ./serve start mlx-qwen4-big. Advertised id = NemoChonk-Nano-orig-src (dir name law)."
+    },
     // Qwen4 on BIGMAC (added 2026-12-08) — the Ultra arm of the lilmac
     // mlx-qwen4 entry above: SAME pack path, SAME args (1M native, kv-4,
     // MTP, thinking-mode sampling), same port 30089 on that box. The two
