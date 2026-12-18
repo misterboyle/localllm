@@ -516,7 +516,7 @@
         "--top-p", "1.0",
         "--warmup-full"
       ],
-      "comment": "NemoChonk Nano oQ4e unfused repack (2135 tensors, 58,435,994,492 bytes; stock root MXFP4 quantization + root MTP). Runs on the fleet binary (~/.localllm/bin/mlx-serve, upstream main 1acb367a). Rollback = ./serve stop nemo-oq4e && ./serve start mlx-qwen4-big. The fused oQ4e pack remains on disk but this entry does not use it; ctx 1M requested for the 128 GB box—verify admission in a safe window."
+      "comment": "NemoChonk Nano oQ4e unfused repack (2135 tensors, 58,435,994,492 bytes; stock root MXFP4 quantization + root MTP). Runs on the fleet binary (~/.localllm/bin/mlx-serve, upstream main 1acb367a). Rollback = ./serve stop nemo-oq4e && ./serve start mlx-qwen4-big. ctx 1M requested for the 128 GB box—verify admission in a safe window."
     },
     // NemoChonk Nano LOSSLESS drop on the fleet binary. ctx 524288 = the
     // value the original drop server ran; kv-8 near-lossless; MTP default on.
