@@ -345,14 +345,19 @@
     // pool, and the pool is a wall no --os-reserve-gib moves. Its port (30088) is
     // unique, so serve's collision guard does NOT keep them apart —
     // ./serve stop mlx-flash-big FIRST.
+    // NOT set: --kv-quant (8-bit KV is the lever if a second 1M session is
+    // wanted), --os-reserve-gib 0 (the default 8 GB is affordable headroom).
+    // Set below: prefix-cache disk tier + 8 GB mem tier + shutdown-persist,
+    // the 2026-12-02 live serving spec (measured arm: 77.5 t/s @>=800K on
+    // bigmac, 1017 era).
     // Speculative decode stays at engine defaults: V4.1 auto-runs the draft stages
     // the pack ships unless --no-mtp; --dspark is the embedded ds4 runtime for
     // .gguf inputs and does nothing to a safetensors pack.
-    // Sampling: temp 1.0 / top_p 1.0, the measured 1017 arm's flag set. Note these are
-    // mostly inert in DeepSeek's thinking mode: top_p is floored at 0.95; temperature
-    // is accepted and applied in both modes (measured 2026-11-25). Thinking is
-    // ON by default at effort "high"; effort is a per-request reasoning_effort
-    // field (low|high|max, or 1-100) — there is no server-side flag for it.
+    // Sampling: the card is temp 1.0, top_p 1.0 (HF README, fetched 2026-12-16);
+    // mostly inert in DeepSeek's thinking mode: top_p is floored at 0.95;
+    // temperature is accepted and applied in both modes (measured 2026-11-25).
+    // Thinking is ON by default at effort "high"; effort is a per-request
+    // reasoning_effort field (low|high|max, or 1-100) — no server-side flag.
     "mlx-deepseek": {
       "backend": "mlxserve",
       "model": "~/.localllm/models/DeepSeek-V4.1-Flash-1214-oQ4e-ngram-mtp",
@@ -370,6 +375,31 @@
         "--top-p", "1.0",
         "--metrics",
         "--prefix-cache-disk", "500GB",
+        "--prefix-cache-mem", "8GB",
+        "--shutdown-persist-secs", "45"
+      ]
+    },
+    // lilmac's Pruned192 arm (2026-12-16 split): the 128 GB fit, 192 of 384
+    // experts at 2-bit GPTQ, MXFP8 trunk, ~92 GB resident, engram 203 GB pread
+    // from SSD, DSpark + thinking on by default. Same port as mlx-deepseek
+    // ON PURPOSE — serve separates same-port entries by pidfile, and only one
+    // runs per box. Standard mlxserve play sized for lilmac: 200GB disk tier
+    // (free 424G, the 64 GiB reserve binds it cleanly), 8GB mem tier (deepseek_v41
+    // does not auto-raise; the 2 GB default evicts deep sessions), SIGTERM drain.
+    // Sampling matches the card: temp 1.0, top_p 1.0. Measured live 2026-12-16:
+    // MTP 55.7 t/s vs serial 39.6 (temp 1.0, thinking on) = 1.41x; ~46 t/s at
+    // 140K depth is the verify-row cliff, not a failure.
+    "mlx-deepseek-pruned": {
+      "backend": "mlxserve",
+      "model": "~/.localllm/models/DeepSeek-V4.1-Flash-1017-MLX-Serve-iQ-MLX-Pruned192-2.25bpw",
+      "port": 30088,
+      "args": [
+        "--serve",
+        "--ctx-size", "1048576",
+        "--temp", "1.0",
+        "--top-p", "1.0",
+        "--metrics",
+        "--prefix-cache-disk", "200GB",
         "--prefix-cache-mem", "8GB",
         "--shutdown-persist-secs", "45"
       ]
@@ -458,6 +488,55 @@
       ],
       "comment": "RAM-EXCLUSIVE with mlx-flash (stop it first): 20.9 GiB resident weights (n-gram streams from SSD) + lazy KV ~16 GiB at full 1M (4-bit, measured 16.2 KiB/token) + fixed floor ~40 GiB (weights+n-gram+pool). Native 1M - no YaRN overrides. Needs box symlink >= 26.12.1 (26.10.x misparses qwen4 norms: 'MISSING WEIGHT' red herring). Ready witness is /v1/models, NOT /health (26.12.2 answers health pre-load). KV A/B: edit --kv-quant here and restart - the per-request kv_quant body field is decorative in 26.12.2. Arm = 4 since 2026-12-08 (Michael's call; quality confirmed in real use): counter law rho = 30.6/21.2/16.2 KiB/token (off/8/4) = format + 10.6 immobile constant; kv-4 term 99 MiB/entry. Decode @131K (current harness, n=3): tie at gen-512 (off 129.8 vs kv-4 127.6-130.4), off +7% at gen-256 (133.0 vs 123.9, non-overlapping ranges) - short-window effect, no steady-state cost. Capacity: four near-trigger 1M sessions fit kv-4 (~95-105 GiB), not off (~144 GiB, serializes at max-concurrent 1 - the flag stays unset). Full dataset + mechanism notes: qwen4 wiki page."
     },
+    // NemoChonk Nano ddalcu MXFP4-8bit — takes qwen4's slot (:30089)
+    // RAM-exclusive. Stock upstream loads it with no patch (load test on
+    // lilmac 2026-12-18: side port, ready ~20 s, generation probe OK).
+    // Engine = the fleet binary (~/.localllm/bin/mlx-serve, upstream main
+    // 1acb367a). Start: ./serve start nemo-8bit. Flags = the verified
+    // bigmac combo (kv-8, MTP, serial decode, PLD off) plus --warmup-full.
+    // Standard lilmac cache play: a 200GB SSD prefix tier and a 45s
+    // shutdown drain keep active long prompts warm across restarts.
+    // Ready witness = /v1/models (health answers pre-load, same law as qwen4).
+    "nemo-8bit": {
+      "backend": "mlxserve",
+      "model": "~/.localllm/models/ddalcu-NemoChonk-Nano-95B-A7B-Preview-MLX-Serve-MXFP4-8bit",
+      "port": 30089,
+      "args": [
+        "--serve",
+        "--ctx-size", "1048576",
+        "--kv-quant", "8",
+        "--os-reserve-gib", "0",
+        "--max-concurrent", "1",
+        "--no-batched-decode",
+        "--no-pld",
+        "--mtp",
+        "--prefix-cache-disk", "200GB",
+        "--shutdown-persist-secs", "45",
+        "--metrics",
+        "--temp", "1.0",
+        "--top-p", "1.0",
+        "--warmup-full"
+      ],
+      "comment": "ddalcu NemoChonk-Nano-95B-A7B-Preview MLX-Serve MXFP4-8bit: native MXFP4 routed experts + 8-bit affine g64 trunk/head/embed (per-tensor overrides in config.json), unfused native tensor names, 2609 tensors, 56,859,020,453 B resident (measured 2026-12-18). Replaces nemo-oq4e in the serving path (Michael's call 2026-12-18; oQ4e fix timing unknown) — the oQ4e unfused pack stays on disk, out of config. Rollback = ./serve stop nemo-8bit && ./serve start mlx-qwen4. ctx 1M requested for the 128 GB box—verify admission in a safe window."
+    },
+    // NemoChonk Nano LOSSLESS drop on the fleet binary. ctx 524288 = the
+    // value the original drop server ran; kv-8 near-lossless; MTP default on.
+    "nemo-drop": {
+      "backend": "mlxserve",
+      "model": "~/.localllm/models/NemoChonk-Nano-orig-src",
+      "port": 30089,
+      "args": [
+        "--serve",
+        "--ctx-size", "524288",
+        "--kv-quant", "8",
+        "--os-reserve-gib", "0",
+        "--mtp",
+        "--metrics",
+        "--temp", "1.0",
+        "--top-p", "1.0"
+      ],
+      "comment": "Lossless NemoChonk Nano drop (orig-src = the 4-shard consolidated repo). Runs on the fleet binary (~/.localllm/bin/mlx-serve). Rollback = ./serve stop nemo-drop && ./serve start mlx-qwen4-big. Advertised id = NemoChonk-Nano-orig-src (dir name law)."
+    },
     // Qwen4 on BIGMAC (added 2026-12-08) — the Ultra arm of the lilmac
     // mlx-qwen4 entry above: SAME pack path, SAME args (1M native, kv-4,
     // MTP, thinking-mode sampling), same port 30089 on that box. The two
@@ -535,6 +614,7 @@
       "port": 30089,
       "args": []
     },
+    // Pack wiped 2026-12-18 (disk cleanup) — re-download Qwen3.8-27B-bf16-MTP-MLX before use.
     "qwen27b-bf16-mtp": {
       "backend": "mlxserve",
       "model": "~/.localllm/models/Qwen3.8-27B-bf16-MTP-MLX",
