@@ -494,8 +494,8 @@
     // Start via the documented per-call override:
     //   MLXSERVE_BIN=~/mlx-serve-pr1862/zig-out/bin/mlx-serve ./serve start nemo-oq4e
     // Flags = the verified bigmac combo (kv-8, MTP, serial decode, PLD off)
-    // plus --warmup-full. No SSD prefix tier: the old disk-cache restore was
-    // the swap hazard, and this entry should prove the scope fix clean.
+    // plus --warmup-full. Standard lilmac cache play: a 200GB SSD prefix tier
+    // and a 45s shutdown drain keep active long prompts warm across restarts.
     // Ready witness = /v1/models (health answers pre-load, same law as qwen4).
     "nemo-oq4e": {
       "backend": "mlxserve",
@@ -503,19 +503,21 @@
       "port": 30089,
       "args": [
         "--serve",
-        "--ctx-size", "262144",
+        "--ctx-size", "1048576",
         "--kv-quant", "8",
         "--os-reserve-gib", "0",
         "--max-concurrent", "1",
         "--no-batched-decode",
         "--no-pld",
         "--mtp",
+        "--prefix-cache-disk", "200GB",
+        "--shutdown-persist-secs", "45",
         "--metrics",
         "--temp", "1.0",
         "--top-p", "1.0",
         "--warmup-full"
       ],
-      "comment": "NemoChonk Nano oQ4e unfused repack (2135 tensors, 58,435,994,492 bytes; stock root MXFP4 quantization + root MTP). Requires MLXSERVE_BIN=~/mlx-serve-pr1862/zig-out/bin/mlx-serve (PR #1862 @ 688e9cb). Rollback = ./serve stop nemo-oq4e && ./serve start mlx-qwen4-big. The fused oQ4e pack remains on disk but this entry does not use it; ctx 262144 for the 128 GB trial box."
+      "comment": "NemoChonk Nano oQ4e unfused repack (2135 tensors, 58,435,994,492 bytes; stock root MXFP4 quantization + root MTP). Requires MLXSERVE_BIN=~/mlx-serve-pr1862/zig-out/bin/mlx-serve (PR #1862 @ 688e9cb). Rollback = ./serve stop nemo-oq4e && ./serve start mlx-qwen4-big. The fused oQ4e pack remains on disk but this entry does not use it; ctx 1M requested for the 128 GB box—verify admission in a safe window."
     },
     // NemoChonk Nano LOSSLESS drop on the patched master build — the proven
     // path (pre-patch binary ran the full ladder on this box; patched binary
