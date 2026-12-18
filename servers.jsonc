@@ -487,18 +487,18 @@
       ],
       "comment": "RAM-EXCLUSIVE with mlx-flash (stop it first): 20.9 GiB resident weights (n-gram streams from SSD) + lazy KV ~16 GiB at full 1M (4-bit, measured 16.2 KiB/token) + fixed floor ~40 GiB (weights+n-gram+pool). Native 1M - no YaRN overrides. Needs box symlink >= 26.12.1 (26.10.x misparses qwen4 norms: 'MISSING WEIGHT' red herring). Ready witness is /v1/models, NOT /health (26.12.2 answers health pre-load). KV A/B: edit --kv-quant here and restart - the per-request kv_quant body field is decorative in 26.12.2. Arm = 4 since 2026-12-08 (Michael's call; quality confirmed in real use): counter law rho = 30.6/21.2/16.2 KiB/token (off/8/4) = format + 10.6 immobile constant; kv-4 term 99 MiB/entry. Decode @131K (current harness, n=3): tie at gen-512 (off 129.8 vs kv-4 127.6-130.4), off +7% at gen-256 (133.0 vs 123.9, non-overlapping ranges) - short-window effect, no steady-state cost. Capacity: four near-trigger 1M sessions fit kv-4 (~95-105 GiB), not off (~144 GiB, serializes at max-concurrent 1 - the flag stays unset). Full dataset + mechanism notes: qwen4 wiki page."
     },
-    // NemoChonk Nano oQ4e — takes qwen4's slot (:30089) RAM-exclusive. This
-    // entry uses the unfused repack, which stock upstream loads without the
-    // shelved oMLX fused-loader patch. Engine = the fleet binary
-    // (~/.localllm/bin/mlx-serve, upstream main 1acb367a), which includes
-    // #1862, #1864, #1867 and #1869. Start: ./serve start nemo-oq4e
-    // Flags = the verified bigmac combo (kv-8, MTP, serial decode, PLD off)
-    // plus --warmup-full. Standard lilmac cache play: a 200GB SSD prefix tier
-    // and a 45s shutdown drain keep active long prompts warm across restarts.
+    // NemoChonk Nano ddalcu MXFP4-8bit — takes qwen4's slot (:30089)
+    // RAM-exclusive. Stock upstream loads it with no patch (load test on
+    // lilmac 2026-12-18: side port, ready ~20 s, generation probe OK).
+    // Engine = the fleet binary (~/.localllm/bin/mlx-serve, upstream main
+    // 1acb367a). Start: ./serve start nemo-8bit. Flags = the verified
+    // bigmac combo (kv-8, MTP, serial decode, PLD off) plus --warmup-full.
+    // Standard lilmac cache play: a 200GB SSD prefix tier and a 45s
+    // shutdown drain keep active long prompts warm across restarts.
     // Ready witness = /v1/models (health answers pre-load, same law as qwen4).
-    "nemo-oq4e": {
+    "nemo-8bit": {
       "backend": "mlxserve",
-      "model": "~/.localllm/models/NemoChonk-Nano-oQ4e-mtp-unfused",
+      "model": "~/.localllm/models/ddalcu-NemoChonk-Nano-95B-A7B-Preview-MLX-Serve-MXFP4-8bit",
       "port": 30089,
       "args": [
         "--serve",
@@ -516,7 +516,7 @@
         "--top-p", "1.0",
         "--warmup-full"
       ],
-      "comment": "NemoChonk Nano oQ4e unfused repack (2135 tensors, 58,435,994,492 bytes; stock root MXFP4 quantization + root MTP). Runs on the fleet binary (~/.localllm/bin/mlx-serve, upstream main 1acb367a). Rollback = ./serve stop nemo-oq4e && ./serve start mlx-qwen4-big. ctx 1M requested for the 128 GB box—verify admission in a safe window."
+      "comment": "ddalcu NemoChonk-Nano-95B-A7B-Preview MLX-Serve MXFP4-8bit: native MXFP4 routed experts + 8-bit affine g64 trunk/head/embed (per-tensor overrides in config.json), unfused native tensor names, 2609 tensors, 56,859,020,453 B resident (measured 2026-12-18). Replaces nemo-oq4e in the serving path (Michael's call 2026-12-18; oQ4e fix timing unknown) — the oQ4e unfused pack stays on disk, out of config. Rollback = ./serve stop nemo-8bit && ./serve start mlx-qwen4. ctx 1M requested for the 128 GB box—verify admission in a safe window."
     },
     // NemoChonk Nano LOSSLESS drop on the fleet binary. ctx 524288 = the
     // value the original drop server ran; kv-8 near-lossless; MTP default on.
