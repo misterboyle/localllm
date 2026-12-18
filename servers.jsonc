@@ -613,6 +613,7 @@
       "port": 30089,
       "args": []
     },
+    // Pack wiped 2026-12-18 (disk cleanup) — re-download Qwen3.8-27B-bf16-MTP-MLX before use.
     "qwen27b-bf16-mtp": {
       "backend": "mlxserve",
       "model": "~/.localllm/models/Qwen3.8-27B-bf16-MTP-MLX",
